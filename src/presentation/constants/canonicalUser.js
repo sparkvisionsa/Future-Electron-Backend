@@ -1,6 +1,6 @@
 /**
- * Single local “guest” account in Mongo: one User doc with this phone.
- * Taqeem username + companies attach to this user; companes rows use user ref.
+ * Legacy helper kept for old data migrations only.
+ * New guest/bootstrap sessions are anonymous user docs without a fixed phone.
  */
 const CANONICAL_GUEST_PHONE = String(
   process.env.CANONICAL_GUEST_PHONE || "000",

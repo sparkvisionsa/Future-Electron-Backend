@@ -3,29 +3,30 @@ const jwt = require('jsonwebtoken');
 const JWT_SECRET = process.env.JWT_SECRET || 'change-this-secret';
 
 /**
- * Default: no expiry (session lasts until explicit logout or JWT_SECRET rotation).
- * To restore time-limited tokens, set e.g. JWT_EXPIRES_IN=24h and REFRESH_TOKEN_EXPIRES_IN=30d
+ * Default app session TTL is 24 hours. Override with JWT_EXPIRES_IN and
+ * REFRESH_TOKEN_EXPIRES_IN when a different deployment policy is required.
  */
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN;
-const REFRESH_TOKEN_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN;
+const DEFAULT_TOKEN_EXPIRES_IN = '24h';
+
+const resolveTtl = (value, fallback = DEFAULT_TOKEN_EXPIRES_IN) => {
+  const ttl = value != null ? String(value).trim() : '';
+  return ttl || fallback;
+};
+
+const JWT_EXPIRES_IN = resolveTtl(process.env.JWT_EXPIRES_IN);
+const REFRESH_TOKEN_EXPIRES_IN = resolveTtl(
+  process.env.REFRESH_TOKEN_EXPIRES_IN,
+  JWT_EXPIRES_IN
+);
 
 function generateAccessToken(userPayload) {
-  const ttl = JWT_EXPIRES_IN != null ? String(JWT_EXPIRES_IN).trim() : '';
-  if (ttl) {
-    return jwt.sign(userPayload, JWT_SECRET, { expiresIn: ttl });
-  }
-  return jwt.sign(userPayload, JWT_SECRET);
+  return jwt.sign(userPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 }
 
 function generateRefreshToken(userPayload) {
-  const ttl =
-    REFRESH_TOKEN_EXPIRES_IN != null
-      ? String(REFRESH_TOKEN_EXPIRES_IN).trim()
-      : '';
-  if (ttl) {
-    return jwt.sign(userPayload, JWT_SECRET, { expiresIn: ttl });
-  }
-  return jwt.sign(userPayload, JWT_SECRET);
+  return jwt.sign(userPayload, JWT_SECRET, {
+    expiresIn: REFRESH_TOKEN_EXPIRES_IN,
+  });
 }
 
 function verifyToken(token) {

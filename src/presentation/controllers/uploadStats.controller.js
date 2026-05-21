@@ -89,16 +89,14 @@ exports.recordUploadStat = async (req, res) => {
             $set: setFields,
             $setOnInsert: {
                 userId: userObjectId,
-                officeId,
-                quick: { submitted: 0, failed: 0, batches: 0, lastAt: null },
-                elrajhi: { submitted: 0, failed: 0, batches: 0, lastAt: null }
+                officeId
             }
         };
 
         const doc = await UserUploadStat.findOneAndUpdate({ userId: userObjectId, officeId }, update, {
             upsert: true,
             new: true,
-            setDefaultsOnInsert: true
+            setDefaultsOnInsert: false
         });
 
         return res.json({ ok: true, item: serializeDoc(doc) });

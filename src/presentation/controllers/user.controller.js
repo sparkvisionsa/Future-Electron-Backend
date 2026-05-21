@@ -19,10 +19,6 @@ const {
 } = require("../../application/services/files/fileStorage.service");
 const { normalizeOfficeId } = require("../utils/companyOffice");
 const {
-  CANONICAL_GUEST_PHONE,
-  isCanonicalGuestPhone,
-} = require("../constants/canonicalUser");
-const {
   normalizeTaqeemUsername,
   normalizeProfile,
   extractTaqeemUsernameFromProfile,
@@ -37,12 +33,17 @@ const { rebuildCompanesForUser } = require("./companes.controller");
 /** Once-per-process guard so we do not repeatedly inspect/create the phone index. */
 let phoneIndexEnsured = false;
 
-/** ~100 years unless REFRESH_COOKIE_DAYS is set (persistent login until logout). */
+const DEFAULT_APP_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** 24 hours by default; override with REFRESH_COOKIE_DAYS when needed. */
 const REFRESH_COOKIE_MAX_AGE_MS = (() => {
   const fromEnv = Number(process.env.REFRESH_COOKIE_DAYS);
   const days =
-    Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : 365 * 100;
-  return days * 24 * 60 * 60 * 1000;
+    Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : null;
+  if (days) {
+    return days * 24 * 60 * 60 * 1000;
+  }
+  return DEFAULT_APP_SESSION_MAX_AGE_MS;
 })();
 
 const ensureUserPhoneSparseIndex = async () => {
@@ -121,9 +122,8 @@ const normalizedPhone = (value) => {
   return trimmed || null;
 };
 
-/** App treats canonical phone 000 (and missing phone) as guest session. */
-const isAppGuestUser = (user) =>
-  !normalizedPhone(user?.phone) || isCanonicalGuestPhone(user.phone);
+/** App users without a phone are temporary local sessions until they register. */
+const isAppGuestUser = (user) => !normalizedPhone(user?.phone);
 
 const buildUserPayload = (user) => ({
   _id: user._id,
@@ -753,18 +753,9 @@ exports.guestBootstrap = async (req, res) => {
   try {
     await ensureUserPhoneSparseIndex();
 
-    let user = await User.findOne({ phone: CANONICAL_GUEST_PHONE });
+    let user = req.userId ? await User.findById(req.userId) : null;
     if (!user) {
-      try {
-        user = await User.create({ phone: CANONICAL_GUEST_PHONE });
-      } catch (createErr) {
-        if (createErr?.code === 11000) {
-          user = await User.findOne({ phone: CANONICAL_GUEST_PHONE });
-        }
-        if (!user) {
-          throw createErr;
-        }
-      }
+      user = await User.create({});
     }
 
     return issueAuthTokens(res, user, {

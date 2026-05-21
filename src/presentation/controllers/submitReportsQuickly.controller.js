@@ -24,6 +24,22 @@ function normalizeKey(str) {
   return str.toString().normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
+function extractAuthenticatedUserId(req) {
+  const userId =
+    req.user?.id || req.user?._id || req.user?.userId || req.user?.user_id;
+  return userId ? String(userId) : "";
+}
+
+function buildQuickReportOwnerQuery(userId, taqeemUser) {
+  const clauses = [];
+  if (userId) clauses.push({ user_id: String(userId) });
+  if (taqeemUser) clauses.push({ taqeem_user: taqeemUser });
+
+  if (clauses.length === 0) return null;
+  if (clauses.length === 1) return clauses[0];
+  return { $or: clauses };
+}
+
 const ASSET_USAGE_TEXT_TO_ID = {
   زراعي: 38,
   بحري: 39,
@@ -334,8 +350,7 @@ exports.processSubmitReportsQuicklyBatch = async (req, res) => {
     const pdfFiles = req.files.pdfs || [];
     const skipPdfUpload =
       req.body.skipPdfUpload === "true" || req.body.skipPdfUpload === true;
-    const user_id =
-      req.user?.id || req.user?._id || req.user?.userId || req.user?.user_id;
+    const user_id = extractAuthenticatedUserId(req);
     const companyOfficeId = extractCompanyOfficeId(req);
 
     if (!user_id) {
@@ -368,13 +383,6 @@ exports.processSubmitReportsQuicklyBatch = async (req, res) => {
     const resolvedPhone = authUser?.phone || req.user?.phone || null;
     const resolvedCompany = authUser?.company || req.user?.company || null;
 
-    if (!taqeemUser) {
-      return res.status(400).json({
-        status: "failed",
-        error:
-          "Taqeem login required: link your Taqeem account (new-bootstrap) before uploading reports.",
-      });
-    }
     if (!companyOfficeId) {
       return res.status(400).json({
         status: "failed",
@@ -783,19 +791,12 @@ exports.processSubmitReportsQuicklyBatch = async (req, res) => {
 
 exports.listSubmitReportsQuickly = async (req, res) => {
   try {
-    if (!req.user) {
+    const userId = extractAuthenticatedUserId(req);
+    if (!userId) {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
 
     const taqeemUserNorm = normalizeTaqeemUsername(req.user?.taqeemUser);
-    if (!taqeemUserNorm) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Taqeem session required. Complete Taqeem login and link the account first.",
-      });
-    }
-
     const companyOfficeId = extractCompanyOfficeId(req);
     if (!companyOfficeId) {
       return res.status(400).json({
@@ -805,9 +806,7 @@ exports.listSubmitReportsQuickly = async (req, res) => {
     }
 
     const limit = Math.min(Number(req.query.limit) || 200, 500);
-    const ownerQuery = {
-      $or: [{ user_id: req.user.id }, { taqeem_user: taqeemUserNorm }],
-    };
+    const ownerQuery = buildQuickReportOwnerQuery(userId, taqeemUserNorm);
     const query = {
       $and: [ownerQuery, { company_office_id: companyOfficeId }],
     };
@@ -824,8 +823,7 @@ exports.listSubmitReportsQuickly = async (req, res) => {
 
 exports.getQuickReportsByUserId = async (req, res) => {
   try {
-    const user_id =
-      req.user?.id || req.user?._id || req.user?.userId || req.user?.user_id;
+    const user_id = extractAuthenticatedUserId(req);
 
     if (!user_id) {
       return res.status(401).json({
@@ -835,14 +833,6 @@ exports.getQuickReportsByUserId = async (req, res) => {
     }
 
     const taqeemUserNorm = normalizeTaqeemUsername(req.user?.taqeemUser);
-    if (!taqeemUserNorm) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Taqeem session required. Complete Taqeem login and link the account first.",
-      });
-    }
-
     const limit = Math.min(Number(req.query.limit) || 10, 100);
     const page = Math.max(Number(req.query.page) || 1, 1);
     const skip = (page - 1) * limit;
@@ -854,9 +844,7 @@ exports.getQuickReportsByUserId = async (req, res) => {
       });
     }
 
-    const baseQuery = {
-      $or: [{ user_id }, { taqeem_user: taqeemUserNorm }],
-    };
+    const baseQuery = buildQuickReportOwnerQuery(user_id, taqeemUserNorm);
     const query = {
       $and: [baseQuery, { company_office_id: companyOfficeId }],
     };
